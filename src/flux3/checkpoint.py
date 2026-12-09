@@ -6,7 +6,6 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 from torch import nn
-from torch.distributed.checkpoint import FileSystemReader, load
 
 from flux3 import fp8, nvfp4
 
@@ -25,6 +24,8 @@ def checkpoint_keys(path: str) -> set[str]:
     if file := safetensors_file(path):
         with safe_open(file, "pt") as f:
             return set(f.keys())
+    from torch.distributed.checkpoint import FileSystemReader
+
     return {k.removeprefix("model.") for k in FileSystemReader(path).read_metadata().state_dict_metadata}
 
 
@@ -52,6 +53,8 @@ def load_checkpoint(module: nn.Module, path: str, device: str, dtype: torch.dtyp
     their scales load as stored."""
     if file := safetensors_file(path):
         return _load_safetensors(module, file, device, dtype)
+    from torch.distributed.checkpoint import load
+
     state = {
         f"model.{name}": torch.empty(tensor.shape, device=device, dtype=dtype if tensor.is_floating_point() else tensor.dtype)
         for name, tensor in module.state_dict().items()

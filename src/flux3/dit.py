@@ -69,15 +69,16 @@ def layernorm_modulation(x: Tensor, scale: Tensor, shift: Tensor) -> Tensor:
     return (1.0 + scale) * F.layer_norm(x, (x.shape[-1],), eps=1e-6) + shift
 
 
+SDPA_BACKENDS = [SDPBackend.CUDNN_ATTENTION, SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
+
 def packed_attention(q: Tensor, k: Tensor, v: Tensor, bounds: list[tuple[int, int]]) -> Tensor:
     """Per-sample attention over (1, H, L, D); samples never attend to each other."""
     _, heads, length, dim = q.shape
     out = torch.zeros(length, heads * dim, device=q.device, dtype=q.dtype)
-    backend = SDPBackend.CUDNN_ATTENTION if q.is_cuda else SDPBackend.MATH
     for start, end in bounds:
         if start == end:
             continue
-        with sdpa_kernel(backend):
+        with sdpa_kernel(SDPA_BACKENDS if q.is_cuda else SDPBackend.MATH, set_priority=True):
             chunk = F.scaled_dot_product_attention(q[:, :, start:end], k[:, :, start:end], v[:, :, start:end])
         out[start:end] = chunk[0].transpose(0, 1).reshape(end - start, heads * dim)
     return out
