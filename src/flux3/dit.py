@@ -197,21 +197,22 @@ class DiT(nn.Module):
                 x[m] = self.content_mode_blocks[m][d](x[m], freqs[m], packed.mode_indices[m], early[m])
             x["text"] = self.txt_mode_blocks[d](x["text"], freqs["text"], packed.mode_indices["text"], early["text"])
 
-        chunks, id_chunks, mods, bounds, placement, offset = [], [], ([], [], []), [], [], 0
+        chunks, freq_chunks, mods, bounds, placement, offset = [], [], ([], [], []), [], [], 0
         for s in range(packed.num_samples):
             start = offset
             for m in MODES:
                 a, b = packed.mode_indices[m][s]
                 if b > a:
                     chunks.append(x[m][a:b])
-                    id_chunks.append(ids[m][a:b])
+                    freq_chunks.append(freqs[m][0, 0, a:b])
                     for i in range(3):
                         mods[i].append(single[m][i][a:b])
                     placement.append((m, a, b, offset))
                     offset += b - a
             bounds.append((start, offset))
         h = torch.cat(chunks)
-        freqs_sm = rope_embed(torch.cat(id_chunks)[None])
+        # The single stream visits the same positions as the per-mode blocks; reuse their rotation tables.
+        freqs_sm = torch.cat(freq_chunks)[None, None]
         mods = tuple(torch.cat(c) for c in mods)
         for block in self.single_blocks:
             h = block(h, freqs_sm, bounds, mods)
