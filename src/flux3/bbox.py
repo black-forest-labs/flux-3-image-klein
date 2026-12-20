@@ -122,6 +122,37 @@ def iou(a: list, b: list) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def _match_boxes(locked: list[dict], rows: list) -> dict[str, str]:
+    """Map new upsampler ids to missing locked ids, keeping explicit id matches intact."""
+    def unmatched(records, reserved):
+        boxes = {}
+        for row in records:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] in reserved:
+                continue
+            box = valid_box(row.get("bbox") or row.get("tgt_bbox") or row.get("src_bbox"))
+            if box is not None:
+                boxes[row["id"]] = box
+        return sorted(boxes.items())  # Stable tie-breaking independent of table order.
+
+    missing = unmatched(locked, {r.get("id") for r in rows if isinstance(r, dict)})
+    if not missing:
+        return {}
+    candidates = unmatched(rows, {r["id"] for r in locked})
+    if not candidates:
+        return {}
+
+    from scipy.optimize import linear_sum_assignment
+
+    # One extra eligible match outweighs any gain in total IoU.
+    bonus = min(len(missing), len(candidates))
+    scores = []
+    for _, lock_box in missing:
+        overlaps = [iou(box, lock_box) for _, box in candidates]
+        scores.append([bonus + value if value >= 0.9 else 0 for value in overlaps])
+    ii, jj = linear_sum_assignment(scores, maximize=True)
+    return {candidates[j][0]: missing[i][0] for i, j in zip(ii, jj) if scores[i][j]}
+
+
 def reconcile(text: str, locked: list[dict]) -> str:
     """The upsampler's answer with the user's boxes re-imposed.
 
@@ -131,20 +162,7 @@ def reconcile(text: str, locked: list[dict]) -> str:
     """
     caption, rows = split(text)
     rows = rows or []
-    locked_ids = {r["id"] for r in locked}
-    row_ids = {r.get("id") for r in rows if isinstance(r, dict)}
-    renamed = {}
-    for lock in locked:
-        lock_box = lock.get("bbox") or lock.get("tgt_bbox") or lock.get("src_bbox")
-        if lock["id"] in row_ids or lock_box is None:
-            continue
-        for row in rows:
-            if not isinstance(row, dict) or row.get("id") in renamed or row.get("id") in locked_ids:
-                continue
-            box = valid_box(row.get("bbox") or row.get("tgt_bbox") or row.get("src_bbox"))
-            if box is not None and iou(box, lock_box) >= 0.9:
-                renamed[row["id"]] = lock["id"]
-                break
+    renamed = _match_boxes(locked, rows)
     for row in rows:
         if isinstance(row, dict) and row.get("id") in renamed:
             row["id"] = renamed[row["id"]]
