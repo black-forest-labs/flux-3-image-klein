@@ -122,6 +122,23 @@ def iou(a: list, b: list) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def _match_overlap(lock: dict, row: dict) -> float:
+    """Compare only the frames specified by the lock, each in its own coordinate system."""
+    if lock.get("from") != row.get("from"):
+        return 0.0
+    overlaps = []
+    for key in ("bbox", "src_bbox", "tgt_bbox"):
+        if lock.get(key) is None:
+            continue
+        a, b = valid_box(lock[key]), valid_box(row.get(key))
+        if a is None or b is None:
+            return 0.0
+        overlaps.append(iou(a, b))
+    if not overlaps or min(overlaps) < 0.9:
+        return 0.0
+    return sum(overlaps) / len(overlaps)
+
+
 def _match_boxes(locked: list[dict], rows: list) -> dict[str, str]:
     """Map new upsampler ids to missing locked ids, keeping explicit id matches intact."""
     def unmatched(records, reserved):
@@ -129,9 +146,7 @@ def _match_boxes(locked: list[dict], rows: list) -> dict[str, str]:
         for row in records:
             if not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] in reserved:
                 continue
-            box = valid_box(row.get("bbox") or row.get("tgt_bbox") or row.get("src_bbox"))
-            if box is not None:
-                boxes[row["id"]] = box
+            boxes[row["id"]] = row
         return sorted(boxes.items())  # Stable tie-breaking independent of table order.
 
     missing = unmatched(locked, {r.get("id") for r in rows if isinstance(r, dict)})
@@ -146,9 +161,9 @@ def _match_boxes(locked: list[dict], rows: list) -> dict[str, str]:
     # One extra eligible match outweighs any gain in total IoU.
     bonus = min(len(missing), len(candidates))
     scores = []
-    for _, lock_box in missing:
-        overlaps = [iou(box, lock_box) for _, box in candidates]
-        scores.append([bonus + value if value >= 0.9 else 0 for value in overlaps])
+    for _, lock in missing:
+        overlaps = [_match_overlap(lock, row) for _, row in candidates]
+        scores.append([bonus + value if value else 0 for value in overlaps])
     ii, jj = linear_sum_assignment(scores, maximize=True)
     return {candidates[j][0]: missing[i][0] for i, j in zip(ii, jj) if scores[i][j]}
 
@@ -156,8 +171,8 @@ def _match_boxes(locked: list[dict], rows: list) -> dict[str, str]:
 def reconcile(text: str, locked: list[dict]) -> str:
     """The upsampler's answer with the user's boxes re-imposed.
 
-    1. A row re-planning a locked box under its own id (IoU >= 0.9, e.g. balloon_1 for obj_1) takes the
-       locked id, in the rows and in the caption's <id> citations.
+    1. Reconcile new ids (e.g. balloon_1 for obj_1) in both rows and caption citations. Require the same
+       origin and IoU >= 0.9 for every box supplied by the user.
     2. Locked rows are kept verbatim, adopting the upsampler's desc; its own rows follow if valid.
     """
     caption, rows = split(text)
