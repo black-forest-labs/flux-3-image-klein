@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 from flux3 import bbox
 
 from flux3.generate import Models, Refused, generate
+from flux3.images import rgb_over_white
 from flux3.pipeline import MAX_REFERENCES, MODELS, WEIGHTS, dit_path
 from flux3.safety import exif
 
@@ -175,7 +176,7 @@ def build(models: Models, has_pup: bool) -> gr.Blocks:
 
         def new_canvas(annotation, gallery, size):
             images = gallery_images(gallery)
-            return rescale(annotation, images[0].convert("RGB") if images else blank_canvas(size))
+            return rescale(annotation, rgb_over_white(images[0]) if images else blank_canvas(size))
 
         layout_size.change(new_canvas, [canvas, layout_refs, layout_size], canvas)
         layout_refs.change(new_canvas, [canvas, layout_refs, layout_size], canvas)

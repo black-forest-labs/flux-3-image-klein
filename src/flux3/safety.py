@@ -6,6 +6,7 @@ import torch
 from PIL import ExifTags, Image
 from transformers import pipeline
 
+from flux3.images import rgb_over_white
 from flux3.text_encoder import TextEncoder
 
 NSFW_THRESHOLD = 0.85
@@ -80,7 +81,7 @@ class Safety:
 
     def image_flagged(self, image: Image.Image) -> str:
         """Empty if the image passes, else which check flagged it."""
-        image = image.convert("RGB")
+        image = rgb_over_white(image)
         if next(c for c in self.nsfw(image) if c["label"] == "nsfw")["score"] > NSFW_THRESHOLD:
             return "nudity or other adult content"
         scale = (CHECK_AREA / (image.width * image.height)) ** 0.5

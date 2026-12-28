@@ -12,6 +12,7 @@ from torch import Tensor
 from flux3.autoencoder import AutoEncoder, DOWNSAMPLING_RATIO, latent_ids, latent_shape
 from flux3.checkpoint import is_flow_map, load_checkpoint
 from flux3.dit import DiT, IN_CHANNELS, MODES, Packed
+from flux3.images import rgb_over_white
 from flux3.sampling import denoise, denoise_flow_map, timesteps
 from flux3.text_encoder import TextEncoder
 
@@ -145,7 +146,7 @@ def reference_canvas(width: int, height: int) -> tuple[tuple[int, int], tuple[in
 def prepare_reference(image: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int] | None]:
     """A single reference: RGB, fitted by reference_canvas and reflect-padded to its canvas, centred. Returns the
     image and, for a padded one, the (left, top, right, bottom) box of the fitted image inside it."""
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = rgb_over_white(ImageOps.exif_transpose(image))
     fit, (w, h) = reference_canvas(image.width, image.height)
     if fit != image.size:
         image = image.resize(fit, Image.Resampling.LANCZOS)
@@ -160,7 +161,7 @@ def prepare_reference(image: Image.Image) -> tuple[Image.Image, tuple[int, int, 
 def prepare_multi_reference(image: Image.Image) -> Image.Image:
     """Each reference of a multi-reference edit: RGB, fitted under 1 MP (sides floored), centre-cropped to the
     16-px grid."""
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = rgb_over_white(ImageOps.exif_transpose(image))
     width, height = image.size
     if width * height > MULTI_REFERENCE_MAX_PIXELS:
         scale = math.sqrt(MULTI_REFERENCE_MAX_PIXELS / (width * height))

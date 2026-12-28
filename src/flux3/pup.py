@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from flux3 import bbox
+from flux3.images import rgb_over_white
 
 WEIGHTS = Path(os.environ.get("WEIGHTS_DIR", "weights"))
 MODEL = str(WEIGHTS / "pup")
@@ -62,11 +63,7 @@ def reference_size(width: int, height: int, n_refs: int) -> tuple[int, int]:
 
 def policy_reference(image: Image.Image, n_refs: int) -> Image.Image:
     """Reference preprocessing of the upsampler: RGB over white, LANCZOS to the size budget, JPEG q92."""
-    image = ImageOps.exif_transpose(image)
-    if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
-        rgba = image.convert("RGBA")
-        image = Image.alpha_composite(Image.new("RGBA", rgba.size, (255, 255, 255, 255)), rgba)
-    image = image.convert("RGB")
+    image = rgb_over_white(ImageOps.exif_transpose(image))
     size = reference_size(image.width, image.height, n_refs)
     if image.size != size:
         image = image.resize(size, Image.Resampling.LANCZOS)
