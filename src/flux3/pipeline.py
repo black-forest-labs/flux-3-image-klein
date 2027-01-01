@@ -54,10 +54,13 @@ class Pipeline:
         self.autoencoder = load_checkpoint(AutoEncoder(), autoencoder, device, torch.float32)
 
     def dit(self, model: str) -> DiT:
+        dit = self.dits[model]
         if self.offload:
-            for name, dit in self.dits.items():
-                dit.to(self.device if name == model else "cpu")
-        return self.dits[model]
+            for other in self.dits.values():
+                if other is not dit:
+                    other.to("cpu")
+            dit.to(self.device)
+        return dit
 
     def generate(self, model: str, prompt: str, references: list[Image.Image], width: int, height: int,
                  steps: int, guidance: float | None, seed: int, alpha: float = 16.0) -> Image.Image:
